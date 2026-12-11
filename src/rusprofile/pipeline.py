@@ -4,7 +4,7 @@
 import time
 
 from . import settings
-from .browser import init_driver, check_captcha
+from .browser import init_driver, check_captcha, close_paywall
 from .filters import apply_filters
 from .listing import collect_links
 from .card import parse_card
@@ -37,6 +37,7 @@ def main():
         print('\nУстанавливаю фильтры...')
         apply_filters(driver)
         check_captcha(driver)
+        close_paywall(driver)
 
         print('\nСобираю организации из выдачи...')
         orgs = collect_links(driver)

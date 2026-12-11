@@ -10,7 +10,7 @@ import time
 from selenium.webdriver.common.by import By
 
 from . import settings
-from .browser import jclick
+from .browser import jclick, close_paywall
 from .models import extract_contact
 
 
@@ -20,6 +20,7 @@ def parse_card(driver, rec):
     rec.email = '-'
     driver.get(rec.url)
     time.sleep(settings.DELAY_CARD)
+    close_paywall(driver)
 
     # контакты могут прятаться за кнопкой «Показать ...»
     for btn in driver.find_elements(

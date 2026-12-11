@@ -43,6 +43,51 @@ def jclick(driver, el):
     driver.execute_script("arguments[0].click();", el)
 
 
+def close_paywall(driver) -> bool:
+    """Закрывает попап «Подключить тариф» / «Больше контрагентов...».
+
+    На бесплатном доступе RusProfile ограничивает выдачу и показывает
+    это окно. Возвращает True, если попап был найден и закрыт.
+    """
+    try:
+        modals = driver.find_elements(
+            By.XPATH,
+            "//*[contains(., 'Подключить тариф') or "
+            "contains(., 'Больше контрагентов')]")
+    except Exception:
+        return False
+    closed = False
+    for m in modals:
+        if not m.is_displayed():
+            continue
+        # крестик/кнопка закрытия внутри модалки
+        for sel in ('.modal-pop-close', '.modal-close', '.vModal__close',
+                    '.popup__close', '[class*="close"]', '[aria-label*="акрыт"]'):
+            for btn in m.find_elements(By.CSS_SELECTOR, sel):
+                if btn.is_displayed():
+                    try:
+                        jclick(driver, btn)
+                        closed = True
+                        break
+                    except Exception:
+                        continue
+            if closed:
+                break
+        if closed:
+            break
+    if not closed:
+        # запасной вариант — ESC
+        try:
+            driver.find_element(By.TAG_NAME, 'body').send_keys('\ue00c')
+            closed = True
+        except Exception:
+            pass
+    if closed:
+        time.sleep(1)
+        print('  (закрыл попап «тариф Эксперт»)')
+    return closed
+
+
 def check_captcha(driver):
     """Если на странице видимая капча — ждём ручного решения.
 

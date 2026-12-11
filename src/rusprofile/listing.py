@@ -13,7 +13,7 @@ from selenium.common.exceptions import (
 )
 
 from . import settings
-from .browser import jclick
+from .browser import jclick, close_paywall
 from .models import OrgRecord, detect_city, split_director, parse_row_info
 
 
@@ -74,6 +74,7 @@ def collect_links(driver) -> list:
     """Листает страницы выдачи и собирает организации."""
     orgs, seen = [], set()
     for page in range(1, settings.MAX_PAGES + 1):
+        close_paywall(driver)
         for el in driver.find_elements(By.CSS_SELECTOR, '.list-element'):
             rec = parse_list_element(el)
             if rec and rec.url not in seen:
@@ -92,14 +93,26 @@ def collect_links(driver) -> list:
                     By.CSS_SELECTOR, f'.to-page[data-target="{page + 1}"]')
                    if e.is_displayed()]
         if not nxt:
-            print(f'Страница {page} последняя — выдача закончилась')
-            break
+            # может мешать попап тарифа — закрываем и проверяем ещё раз
+            if close_paywall(driver):
+                nxt = [e for e in driver.find_elements(
+                        By.CSS_SELECTOR, '.nav-arrow.nav-next')
+                       if e.is_displayed()]
+            if not nxt:
+                print(f'Страница {page} последняя — выдача закончилась')
+                break
         try:
             jclick(driver, nxt[0])
         except StaleElementReferenceException:
             continue
 
         _wait_page_loaded(driver, prev_first_url)
+        close_paywall(driver)
+        # попап тарифа = лимит бесплатной выдачи; если страница
+        # не сменилась — собрано всё, что доступно, идём в карточки
+        if _first_item_url(driver) == prev_first_url:
+            print('  выдача ограничена тарифом — переходим к собранному')
+            break
         if page % 5 == 0:
             print(f'  страница {page}, собрано организаций: {len(orgs)}')
     print(f'Всего собрано из списка: {len(orgs)}')
