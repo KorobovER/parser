@@ -1,0 +1,7 @@
+venv/
+chrome_profile/
+output/
+__pycache__/
+*.pyc
+.pytest_cache/
+debug_*.html

@@ -8,9 +8,9 @@ from selenium.common.exceptions import TimeoutException, NoSuchElementException
 from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.chrome.service import Service
 
-def parse_mingkh_tomsk():
+def parse_mingkh_novosibirsk():
     """
-    Парсинг информации об управляющих компаниях Томска с сайта mingkh.ru
+    Парсинг информации об управляющих компаниях Новосибирска с сайта mingkh.ru
     """
     
     # Настройка драйвера
@@ -30,7 +30,7 @@ def parse_mingkh_tomsk():
     try:
         # Открываем страницу
         print("Открываю страницу...")
-        driver.get("https://mingkh.ru/tomskaya-oblast/tomsk/")
+        driver.get("https://mingkh.ru/novosibirskaya-oblast/novosibirsk/")
         driver.maximize_window()
         
         # Ждем появления капчи или основного контента
@@ -63,7 +63,7 @@ def parse_mingkh_tomsk():
         # Пробуем разные селекторы для поиска ссылок
         selectors = [
             "a[href*='/uk/']",
-            "a[href*='/tomsk/']",
+            "a[href*='/novosibirsk/']",
             "td a",  # ссылки в таблицах
             ".org-list a",
             "table a"
@@ -73,7 +73,7 @@ def parse_mingkh_tomsk():
             links = driver.find_elements(By.CSS_SELECTOR, selector)
             for link in links:
                 href = link.get_attribute('href')
-                if href and ('/uk/' in href or '/tomsk/' in href) and href not in org_links:
+                if href and ('/uk/' in href or '/novosibirsk/' in href) and href not in org_links:
                     # Фильтруем, чтобы не собирать дубли и лишние ссылки
                     if not any(x in href for x in ['#', 'javascript', 'main']):
                         org_links.append(href)
@@ -150,7 +150,7 @@ def parse_mingkh_tomsk():
                     links = driver.find_elements(By.CSS_SELECTOR, selector)
                     for link in links:
                         href = link.get_attribute('href')
-                        if href and ('/uk/' in href or '/tomsk/' in href) and href not in all_org_links:
+                        if href and ('/uk/' in href or '/novosibirsk/' in href) and href not in all_org_links:
                             if not any(x in href for x in ['#', 'javascript', 'main']):
                                 all_org_links.append(href)
                                 page_org_links.append(href)
@@ -184,12 +184,12 @@ def parse_mingkh_tomsk():
                 time.sleep(2)  # Ждем загрузки
                 
                 org_data = {
-                    'Название': 'Не найдено',
-                    'Адрес': 'Не найдено',
-                    'Email': 'Не найдено',
+                    'Название': '-',
+                    'Адрес': '-',
+                    'Email': '-',
                     'Сайт': url,
-                    'Телефон': 'Не найдено',
-                    'Руководитель': 'Не найдено'
+                    'Телефон': '-',
+                    'Руководитель': '-'
                 }
                 
                 # Парсим название
@@ -219,6 +219,8 @@ def parse_mingkh_tomsk():
                         
                         if addr:
                             text = addr[0].text.strip()
+                            # Убираем " на карте" если есть
+                            text = text.replace(' на карте', '').strip()
                             if text and len(text) > 5:
                                 org_data['Адрес'] = text
                                 break
@@ -227,9 +229,26 @@ def parse_mingkh_tomsk():
                 
                 # Парсим email
                 try:
-                    email_elem = driver.find_element(By.CSS_SELECTOR, "a[href^='mailto:']")
-                    if email_elem:
-                        org_data['Email'] = email_elem.get_attribute('href').replace('mailto:', '')
+                    email_selectors = [
+                        "//*[contains(text(), 'E-mail')]/following-sibling::*",
+                        "//*[contains(text(), 'Email')]/following-sibling::*",
+                        "//*[contains(text(), 'E-mail')]/following::a",
+                        "a[href^='mailto:']"
+                    ]
+                    for sel in email_selectors:
+                        if sel.startswith('//'):
+                            email_elem = driver.find_elements(By.XPATH, sel)
+                        else:
+                            email_elem = driver.find_elements(By.CSS_SELECTOR, sel)
+                        
+                        if email_elem:
+                            if 'mailto:' in sel:
+                                org_data['Email'] = email_elem[0].get_attribute('href').replace('mailto:', '')
+                            else:
+                                text = email_elem[0].text.strip()
+                                if text and '@' in text:
+                                    org_data['Email'] = text
+                                    break
                 except:
                     # Пробуем найти email в тексте
                     page_text = driver.page_source
@@ -241,32 +260,118 @@ def parse_mingkh_tomsk():
                 
                 # Парсим телефон
                 try:
-                    phone_selectors = [
-                        "a[href^='tel:']",
-                        "//*[contains(text(), 'Телефон')]/following-sibling::*",
-                        ".phone",
-                        ".org-phone"
-                    ]
-                    for sel in phone_selectors:
-                        if sel.startswith('//'):
-                            phone = driver.find_elements(By.XPATH, sel)
-                        else:
-                            phone = driver.find_elements(By.CSS_SELECTOR, sel)
-                        
-                        if phone:
-                            text = phone[0].text.strip() if not sel.startswith('//') else phone[0].text.strip()
-                            if text:
-                                if sel.startswith('//'):
+                    # Сначала пробуем найти через tel: ссылки
+                    try:
+                        phone_links = driver.find_elements(By.CSS_SELECTOR, "a[href^='tel:']")
+                        if phone_links:
+                            phones = []
+                            for link in phone_links:
+                                phone = link.get_attribute('href').replace('tel:', '').strip()
+                                if phone:
+                                    phones.append(phone)
+                            if phones:
+                                org_data['Телефон'] = ', '.join(phones[:3])
+                    except:
+                        pass
+                    
+                    # Если не найдено, пробуем XPath селекторы
+                    if org_data['Телефон'] == '-':
+                        phone_selectors = [
+                            "//*[contains(text(), 'Телефон (ы)')]/parent::*/following-sibling::*",
+                            "//*[contains(text(), 'Телефон (ы)')]/following-sibling::*",
+                            "//*[contains(text(), 'Телефон')]/parent::*/following-sibling::*",
+                            "//*[contains(text(), 'Телефон')]/following-sibling::*",
+                            "//*[contains(text(), 'Телефоны')]/following-sibling::*",
+                            ".phone",
+                            ".org-phone"
+                        ]
+                        for sel in phone_selectors:
+                            if sel.startswith('//'):
+                                phone = driver.find_elements(By.XPATH, sel)
+                            else:
+                                phone = driver.find_elements(By.CSS_SELECTOR, sel)
+                            
+                            if phone:
+                                text = phone[0].text.strip()
+                                if text and len(text) > 5:
                                     org_data['Телефон'] = text
-                                else:
-                                    org_data['Телефон'] = phone[0].get_attribute('href', '').replace('tel:', '') or text
+                                    break
+                    
+                    # Если телефон не найден через селекторы, пробуем найти в тексте страницы
+                    if org_data['Телефон'] == '-':
+                        page_text = driver.page_source
+                        import re
+                        # Ищем российские номера телефонов в разных форматах
+                        phone_patterns = [
+                            r'(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}',
+                            r'\d{3}[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}',
+                            r'\+7\s*\(\d{3}\)\s*\d{3}[-\s]?\d{2}[-\s]?\d{2}'
+                        ]
+                        for pattern in phone_patterns:
+                            phones = re.findall(pattern, page_text)
+                            if phones:
+                                org_data['Телефон'] = ', '.join(phones[:3])
+                                break
+                except:
+                    pass
+                
+                # Парсим веб-сайт
+                try:
+                    website_selectors = [
+                        "//*[contains(text(), 'Веб-сайт')]/following-sibling::*",
+                        "//*[contains(text(), 'Веб-сайт')]/following::a",
+                        "//*[contains(text(), 'Сайт')]/following-sibling::*",
+                        "//*[contains(text(), 'Сайт')]/following::a",
+                        "a[href^='http']"
+                    ]
+                    for sel in website_selectors:
+                        if sel.startswith('//'):
+                            website_elem = driver.find_elements(By.XPATH, sel)
+                        else:
+                            website_elem = driver.find_elements(By.CSS_SELECTOR, sel)
+                        
+                        if website_elem:
+                            if 'http' in sel:
+                                href = website_elem[0].get_attribute('href')
+                                if href and 'mingkh.ru' not in href:  # Исключаем сам сайт mingkh
+                                    org_data['Сайт'] = href
+                                    break
+                            else:
+                                text = website_elem[0].text.strip()
+                                if text and ('http' in text or 'www' in text):
+                                    org_data['Сайт'] = text
+                                    break
+                except:
+                    pass
+                
+                # Парсим руководителя
+                try:
+                    director_selectors = [
+                        "//*[contains(text(), 'Руководитель')]/following-sibling::*",
+                        "//*[contains(text(), 'руководитель')]/following-sibling::*",
+                        "//*[contains(text(), 'Директор')]/following-sibling::*",
+                        ".director",
+                        ".org-director"
+                    ]
+                    for sel in director_selectors:
+                        if sel.startswith('//'):
+                            director = driver.find_elements(By.XPATH, sel)
+                        else:
+                            director = driver.find_elements(By.CSS_SELECTOR, sel)
+                        
+                        if director:
+                            text = director[0].text.strip()
+                            if text and len(text) > 3:
+                                org_data['Руководитель'] = text
                                 break
                 except:
                     pass
                 
                 organizations.append(org_data)
                 print(f"✓ Название: {org_data['Название'][:50]}...")
+                print(f"✓ Адрес: {org_data['Адрес']}")
                 print(f"✓ Email: {org_data['Email']}")
+                print(f"✓ Телефон: {org_data['Телефон']}")
                 
                 # Небольшая задержка между запросами
                 time.sleep(1)
@@ -280,16 +385,17 @@ def parse_mingkh_tomsk():
             df = pd.DataFrame(organizations)
             
             # Сохраняем в Excel
-            filename = f'zhkh_tomsk_{time.strftime("%Y%m%d_%H%M%S")}.xlsx'
+            filename = f'tsj_novosibirsk_{time.strftime("%Y%m%d_%H%M%S")}.xlsx'
             df.to_excel(filename, index=False)
             print(f"\n✅ Готово! Сохранено {len(organizations)} организаций в файл {filename}")
             
             # Выводим статистику
             print("\nСтатистика по найденным данным:")
-            print(f"Названий найдено: {df['Название'].ne('Не найдено').sum()}")
-            print(f"Адресов найдено: {df['Адрес'].ne('Не найдено').sum()}")
-            print(f"Email'ов найдено: {df['Email'].ne('Не найдено').sum()}")
-            print(f"Телефонов найдено: {df['Телефон'].ne('Не найдено').sum()}")
+            print(f"Названий найдено: {df['Название'].ne('-').sum()}")
+            print(f"Адресов найдено: {df['Адрес'].ne('-').sum()}")
+            print(f"Email'ов найдено: {df['Email'].ne('-').sum()}")
+            print(f"Телефонов найдено: {df['Телефон'].ne('-').sum()}")
+            print(f"Руководителей найдено: {df['Руководитель'].ne('-').sum()}")
         else:
             print("\n❌ Не удалось собрать данные. Возможно, сайт изменил структуру.")
             
@@ -309,7 +415,7 @@ def quick_manual_parse():
     print("АЛЬТЕРНАТИВНЫЙ МЕТОД: Ручной сбор данных")
     print("="*60)
     print("\nИнструкция:")
-    print("1. Откройте браузер и перейдите на https://mingkh.ru/tomskaya-oblast/tomsk/")
+    print("1. Откройте браузер и перейдите на https://mingkh.ru/novosibirskaya-oblast/novosibirsk/")
     print("2. Решите капчу вручную")
     print("3. Для каждой организации:")
     print("   - Откройте карточку")
@@ -328,11 +434,11 @@ def quick_manual_parse():
 
 if __name__ == "__main__":
     print("="*60)
-    print("ПАРСЕР САЙТА МИНЖКХ.РУ (г. Томск)")
+    print("ПАРСЕР САЙТА МИНЖКХ.РУ (г. Новосибирск)")
     print("="*60)
     
     # Запускаем парсер
-    parse_mingkh_tomsk()
+    parse_mingkh_novosibirsk()
     
     # Если автоматический сбор не удался, показываем инструкцию для ручного сбора
     print("\n" + "="*60)
